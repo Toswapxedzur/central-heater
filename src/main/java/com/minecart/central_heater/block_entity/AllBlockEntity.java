@@ -63,7 +63,10 @@ public class AllBlockEntity {
                 ()->BlockEntityType.Builder.of(SturdyTankBlockEntity::new, AllBlockItem.STURDY_TANK.get()).build(null));
 
         BURNABLE_CAMPFIRE = BLOCK_ENTITIES.register("burnable_campfire",
-                ()->BlockEntityType.Builder.of((pos, state) -> new BurnableCampfireBlockEntity(pos, state, 0), AllBlockItem.BURNABLE_CAMPFIRE.get(), AllBlockItem.BURNABLE_SOUL_CAMPFIRE.get(), Blocks.CAMPFIRE, Blocks.SOUL_CAMPFIRE).build(null));
+                () -> BlockEntityType.Builder.of((pos, state) -> new BurnableCampfireBlockEntity(pos, state,
+                                state.is(AllBlockItem.BURNABLE_SOUL_CAMPFIRE.get()) ? 1 : 0),
+                        AllBlockItem.BURNABLE_CAMPFIRE.get(), AllBlockItem.BURNABLE_SOUL_CAMPFIRE.get(),
+                        Blocks.CAMPFIRE, Blocks.SOUL_CAMPFIRE).build(null));
 
         BLAZING_FURNACE = BLOCK_ENTITIES.register("blazing_furnace",
                 ()->BlockEntityType.Builder.of(BlazingFurnaceBlockEntity::new, AllBlockItem.BLAZING_FURNACE.get()).build(null));

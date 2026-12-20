@@ -4,6 +4,7 @@ import com.minecart.central_heater.heat.api.HeatBlockEntityBehavior;
 import com.minecart.central_heater.heat.api.HeatEmission;
 import com.minecart.central_heater.heat.api.HeatSink;
 import com.minecart.central_heater.heat.api.HeatUnits;
+import com.minecart.central_heater.heat.HeatAttachments;
 import com.minecart.central_heater.heat.HeatManager;
 import com.minecart.central_heater.heat.context.HeatNodeAccess;
 import com.minecart.central_heater.heat.context.HeatNodeContext;
@@ -26,6 +27,9 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.neoforged.neoforge.common.util.INBTSerializable;
 
 import java.util.HashSet;
@@ -65,12 +69,12 @@ public class ChunkHeatData implements INBTSerializable<CompoundTag> {
     public void markDirty(ServerLevel level, BlockPos pos) {
         getOrCreateCell(pos).markDirty();
         refreshHeatNode(level, pos);
-        markNeighborIfPresent(pos, pos.west(), (pos.getX() & 3) == 0);
-        markNeighborIfPresent(pos, pos.east(), (pos.getX() & 3) == 3);
-        markNeighborIfPresent(pos, pos.below(), (pos.getY() & 3) == 0);
-        markNeighborIfPresent(pos, pos.above(), (pos.getY() & 3) == 3);
-        markNeighborIfPresent(pos, pos.north(), (pos.getZ() & 3) == 0);
-        markNeighborIfPresent(pos, pos.south(), (pos.getZ() & 3) == 3);
+        markNeighborIfPresent(level, pos.west(), (pos.getX() & 3) == 0);
+        markNeighborIfPresent(level, pos.east(), (pos.getX() & 3) == 3);
+        markNeighborIfPresent(level, pos.below(), (pos.getY() & 3) == 0);
+        markNeighborIfPresent(level, pos.above(), (pos.getY() & 3) == 3);
+        markNeighborIfPresent(level, pos.north(), (pos.getZ() & 3) == 0);
+        markNeighborIfPresent(level, pos.south(), (pos.getZ() & 3) == 3);
     }
 
     public int getExtraHeat(BlockPos pos) {
@@ -183,16 +187,16 @@ public class ChunkHeatData implements INBTSerializable<CompoundTag> {
         BlockPos origin = ThermalCell.origin(chunkPos, sectionY, cellIndex);
         for (Direction direction : Direction.values()) {
             BlockPos neighborPos = origin.relative(direction, ThermalCell.SIZE);
-            net.minecraft.world.level.chunk.ChunkAccess access = level.getChunk(SectionPos.blockToSectionCoord(neighborPos.getX()), SectionPos.blockToSectionCoord(neighborPos.getZ()), net.minecraft.world.level.chunk.status.ChunkStatus.FULL, false);
-            ThermalCell neighborCell = null;
+            LevelChunk neighborChunk = loadedChunk(level, neighborPos);
+            if (neighborChunk == null) {
+                continue;
+            }
             int neighborSectionY = SectionPos.blockToSectionCoord(neighborPos.getY());
             int neighborCellIndex = ThermalCell.cellIndex(neighborPos);
-            if (access instanceof net.minecraft.world.level.chunk.LevelChunk neighborChunk) {
-                ChunkHeatData neighborData = HeatManager.getChunkData(neighborChunk);
-                neighborCell = neighborData.cell(neighborSectionY, neighborCellIndex);
-                if (neighborCell != null) {
-                    neighborData.ensureTopology(level, neighborChunk.getPos(), neighborSectionY, neighborCellIndex, neighborCell);
-                }
+            ChunkHeatData neighborData = HeatManager.getChunkData(neighborChunk);
+            ThermalCell neighborCell = neighborData.cell(neighborSectionY, neighborCellIndex);
+            if (neighborCell != null) {
+                neighborData.ensureTopology(level, neighborChunk.getPos(), neighborSectionY, neighborCellIndex, neighborCell);
             }
             for (int u = 0; u < ThermalCell.SIZE; u++) {
                 for (int v = 0; v < ThermalCell.SIZE; v++) {
@@ -372,9 +376,9 @@ public class ChunkHeatData implements INBTSerializable<CompoundTag> {
     private static void collectCrossCellAdjacentOutlines(ServerLevel level, ChunkPos chunkPos, int sectionY, int cellIndex, ThermalCell cell, Set<Integer> sourceGroups, List<HeatDebugOutline> outlines, int maxOutlines) {
         BlockPos origin = ThermalCell.origin(chunkPos, sectionY, cellIndex);
         Set<HeatDebugOutline> emitted = new HashSet<>();
+        directions:
         for (Direction direction : Direction.values()) {
             BlockPos neighborPos = origin.relative(direction, ThermalCell.SIZE);
-            ChunkHeatData neighborData = null;
             ThermalCell neighborCell = null;
             ChunkPos neighborChunkPos = null;
             int neighborSectionY = SectionPos.blockToSectionCoord(neighborPos.getY());
@@ -387,14 +391,15 @@ public class ChunkHeatData implements INBTSerializable<CompoundTag> {
                         continue;
                     }
                     if (neighborCell == null) {
-                        net.minecraft.world.level.chunk.ChunkAccess access = level.getChunk(SectionPos.blockToSectionCoord(neighborPos.getX()), SectionPos.blockToSectionCoord(neighborPos.getZ()), net.minecraft.world.level.chunk.status.ChunkStatus.FULL, false);
-                        if (!(access instanceof net.minecraft.world.level.chunk.LevelChunk neighborChunk)) {
-                            return;
+                        LevelChunk neighborChunk = loadedChunk(level, neighborPos);
+                        if (neighborChunk == null || !neighborChunk.hasData(HeatAttachments.HEAT_CHUNK.get())) {
+                            continue directions;
                         }
                         neighborChunkPos = neighborChunk.getPos();
-                        neighborData = neighborChunk.getData(com.minecart.central_heater.heat.HeatAttachments.HEAT_CHUNK);
-                        neighborCell = neighborData.getOrCreateCell(neighborSectionY, neighborCellIndex);
-                        neighborData.ensureTopology(level, neighborChunk.getPos(), neighborSectionY, neighborCellIndex, neighborCell);
+                        neighborCell = HeatManager.getChunkData(neighborChunk).cell(neighborSectionY, neighborCellIndex);
+                        if (neighborCell == null || neighborCell.dirtyTopology()) {
+                            continue directions;
+                        }
                     }
                     ThermalGroup adjacent = neighborCell.groupAtBlockIndex(faceIndex(direction, u, v, false));
                     if (adjacent != null && outlines.size() < maxOutlines) {
@@ -483,7 +488,10 @@ public class ChunkHeatData implements INBTSerializable<CompoundTag> {
             ListTag cellList = sectionTag.getList("cells", Tag.TAG_COMPOUND);
             for (int j = 0; j < cellList.size(); j++) {
                 CompoundTag cellTag = cellList.getCompound(j);
-                cells[Byte.toUnsignedInt(cellTag.getByte("i"))] = ThermalCell.load(cellTag);
+                int index = Byte.toUnsignedInt(cellTag.getByte("i"));
+                if (index < cells.length) {
+                    cells[index] = ThermalCell.load(cellTag);
+                }
             }
             cellsBySection.put(sectionTag.getInt("y"), cells);
         }
@@ -494,13 +502,29 @@ public class ChunkHeatData implements INBTSerializable<CompoundTag> {
         }
     }
 
-    private void markNeighborIfPresent(BlockPos original, BlockPos neighbor, boolean onBoundary) {
+    private static LevelChunk loadedChunk(ServerLevel level, BlockPos pos) {
+        if (level.isOutsideBuildHeight(pos)) {
+            return null;
+        }
+        ChunkAccess access = level.getChunk(SectionPos.blockToSectionCoord(pos.getX()),
+                SectionPos.blockToSectionCoord(pos.getZ()), ChunkStatus.FULL, false);
+        return access instanceof LevelChunk chunk ? chunk : null;
+    }
+
+    private static void markNeighborIfPresent(ServerLevel level, BlockPos neighbor, boolean onBoundary) {
         if (!onBoundary) {
             return;
         }
-        ThermalCell cell = getCell(neighbor);
+        // Cell indices wrap at chunk edges. Always look up the owner before indexing.
+        LevelChunk chunk = loadedChunk(level, neighbor);
+        if (chunk == null || !chunk.hasData(HeatAttachments.HEAT_CHUNK.get())) {
+            return;
+        }
+        ThermalCell cell = HeatManager.getChunkData(chunk).getCell(neighbor);
         if (cell != null) {
             cell.markDirty();
+            chunk.setUnsaved(true);
+            HeatScheduler.enqueue(level, chunk.getPos(), SectionPos.blockToSectionCoord(neighbor.getY()), ThermalCell.cellIndex(neighbor));
         }
     }
 

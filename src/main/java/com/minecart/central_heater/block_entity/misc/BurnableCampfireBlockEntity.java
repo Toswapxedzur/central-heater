@@ -48,7 +48,7 @@ public class BurnableCampfireBlockEntity extends CampfireBlockEntity implements 
 
         this.litTime = !tag.contains("litTime") ? 0 : tag.getInt("litTime");
         this.ashCount = !tag.contains("ashCount") ? 0 : tag.getInt("ashCount");
-        this.tier = !tag.contains("tier") ? 0 : tag.getInt("tier");
+        this.tier = tag.contains("tier") ? tag.getInt("tier") : this.tier;
 
         if (tag.contains("campfireLitTime")) {
             this.campfireLitTime = tag.getInt("campfireLitTime");
@@ -79,7 +79,7 @@ public class BurnableCampfireBlockEntity extends CampfireBlockEntity implements 
         this.fuels = new QueueItemStackHandler(fuel_slots, 1){
             @Override
             public boolean isItemValid(ItemStack stack) {
-                return tier == 0 ? stack.getBurnTime(RecipeType.SMELTING) > 0 : DataMapHook.getNetherFuelBurnTime(stack) > 0;
+                return BurnableCampfireBlockEntity.this.tier == 0 ? stack.getBurnTime(RecipeType.SMELTING) > 0 : DataMapHook.getNetherFuelBurnTime(stack) > 0;
             }
 
             @Override

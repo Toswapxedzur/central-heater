@@ -6,7 +6,6 @@
   "mixins": [
     "HopperBlockEntityMixin",
     "CampfireBlockEntityMixin",
-    "CampfireBlockMixin",
     "SimpleCookingRecipeBuilderMixin",
     "WorldGenRegionMixin",
     "ItemEntityMixin",

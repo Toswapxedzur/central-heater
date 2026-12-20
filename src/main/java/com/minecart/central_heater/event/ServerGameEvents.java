@@ -4,10 +4,12 @@ import com.minecart.central_heater.AllBlockItem;
 import com.minecart.central_heater.CentralHeater;
 import com.minecart.central_heater.advancement.AllTrigger;
 import com.minecart.central_heater.block.misc.SturdyAnvilBlock;
+import com.minecart.central_heater.heat.HeatAttachments;
 import com.minecart.central_heater.heat.HeatDebugCommands;
 import com.minecart.central_heater.heat.HeatManager;
 import com.minecart.central_heater.heat.HeatTicker;
 import com.minecart.central_heater.heat.debug.HeatDebugTempDisplay;
+import com.minecart.central_heater.heat.sim.HeatScheduler;
 import com.minecart.central_heater.misc.DataMapHook;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -25,6 +27,8 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.player.AnvilRepairEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
@@ -44,9 +48,24 @@ public class ServerGameEvents {
 
     @SubscribeEvent
     public static void onChunkLoad(ChunkEvent.Load event) {
-        if (event.getLevel() instanceof ServerLevel level && event.getChunk() instanceof LevelChunk chunk) {
-            HeatTicker.enqueue(level, chunk.getPos());
+        if (event.getLevel() instanceof ServerLevel level && event.getChunk() instanceof LevelChunk chunk
+                && chunk.hasData(HeatAttachments.HEAT_CHUNK.get())) {
+            // The chunk may still be loading. Do not request it again from the level.
+            HeatManager.getChunkData(chunk).enqueueActiveCells(level, chunk.getPos());
         }
+    }
+
+    @SubscribeEvent
+    public static void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel() instanceof ServerLevel level) {
+            HeatScheduler.unload(level);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onServerStopped(ServerStoppedEvent event) {
+        HeatScheduler.stop(event.getServer());
+        HeatDebugTempDisplay.clear();
     }
 
     @SubscribeEvent

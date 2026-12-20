@@ -42,6 +42,9 @@ public class HeatDiffuser {
         BlockPos origin = ThermalCell.origin(chunkPos, sectionY, cellIndex);
         for (Direction direction : Direction.values()) {
             BlockPos neighborPos = origin.relative(direction, ThermalCell.SIZE);
+            if (level.isOutsideBuildHeight(neighborPos)) {
+                continue;
+            }
             ChunkAccess access = level.getChunk(SectionPos.blockToSectionCoord(neighborPos.getX()), SectionPos.blockToSectionCoord(neighborPos.getZ()), ChunkStatus.FULL, false);
             if (!(access instanceof LevelChunk neighborChunk)) {
                 continue;

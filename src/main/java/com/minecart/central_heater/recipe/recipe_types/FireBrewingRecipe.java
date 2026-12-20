@@ -1,6 +1,5 @@
 package com.minecart.central_heater.recipe.recipe_types;
 
-import com.minecart.central_heater.misc.VirtualLevel;
 import com.minecart.central_heater.recipe.AllRecipe;
 import com.minecart.central_heater.recipe.recipe_input.SmolderingRecipeInput;
 import net.minecraft.core.HolderLookup;
@@ -51,32 +50,29 @@ public class FireBrewingRecipe extends SmolderingRecipe{
 
     @Override
     public FluidStack getFluidIngredient(SmolderingRecipeInput input, HolderLookup.Provider registries) {
-        FluidStack fluidIngredient = input.getFluid();
+        FluidStack fluidIngredient = input.getFluid().copy();
         fluidIngredient.setAmount(1000);
         return fluidIngredient;
     }
 
     @Override
     public NonNullList<ItemStack> assembleResults(SmolderingRecipeInput input, HolderLookup.Provider registries) {
-        PotionBrewing brewingRecipes = VirtualLevel.getLevel().potionBrewing();
         ItemStack reagent = input.item.getLast();
-        ItemStack potionItem = new ItemStack(Items.POTION);
-        potionItem.set(DataComponents.POTION_CONTENTS, input.getFluid().getOrDefault(DataComponents.POTION_CONTENTS, new PotionContents(Potions.WATER)));
-        ItemStack potionResult = brewingRecipes.mix(reagent, potionItem);
         NonNullList<ItemStack> results = NonNullList.create();
-        results.addAll(input.item);
-        results.removeLast();
+        for (int i = 0; i < input.item.size() - 1; i++) {
+            results.add(input.item.get(i).copy());
+        }
         if(reagent.hasCraftingRemainingItem())
             results.add(reagent.getCraftingRemainingItem());
         return results;
     }
 
     @Override
-    public FluidStack assembleFluidResult(SmolderingRecipeInput input, HolderLookup.Provider registries) {
+    public FluidStack assembleFluidResult(SmolderingRecipeInput input, Level level) {
         ItemStack reagent = input.item.getLast();
         ItemStack potionItem = new ItemStack(Items.POTION);
         potionItem.set(DataComponents.POTION_CONTENTS, input.getFluid().getOrDefault(DataComponents.POTION_CONTENTS, new PotionContents(Potions.WATER)));
-        PotionBrewing brewingRecipes = VirtualLevel.getLevel().potionBrewing();
+        PotionBrewing brewingRecipes = level.potionBrewing();
         ItemStack potionResult = brewingRecipes.mix(reagent, potionItem);
         FluidStack fluidResult = new FluidStack(Fluids.WATER, 1000);
         fluidResult.set(DataComponents.POTION_CONTENTS,

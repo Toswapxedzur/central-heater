@@ -18,7 +18,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.items.IItemHandler;
-import net.neoforged.neoforge.items.wrapper.RangedWrapper;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -94,7 +93,7 @@ public class AshtrayBlockEntity extends BlockEntity {
         }
 
         if (level.getGameTime() % 4 == 0) {
-            if (entity.inventory.getStackInSlot(0).getCount() >= 6) return;
+            if (entity.inventory.getQueueSize() >= entity.inventory.getSlots()) return;
 
             BlockEntity aboveBE = level.getBlockEntity(pos.above());
             if (aboveBE != null) {
@@ -115,8 +114,8 @@ public class AshtrayBlockEntity extends BlockEntity {
                             if (!extracted.isEmpty()) {
                                 ItemStack remainder = entity.inventory.insertItem(extracted, true);
                                 if (remainder.isEmpty()) {
-                                    targetHandler.extractItem(i, 1, false);
-                                    entity.inventory.insertItem(extracted, false);
+                                    ItemStack transferred = targetHandler.extractItem(i, 1, false);
+                                    entity.inventory.insertItem(transferred, false);
                                     break;
                                 }
                             }

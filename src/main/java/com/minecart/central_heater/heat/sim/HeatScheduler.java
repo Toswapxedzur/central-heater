@@ -3,6 +3,7 @@ package com.minecart.central_heater.heat.sim;
 import com.minecart.central_heater.heat.HeatManager;
 import com.minecart.central_heater.heat.storage.ChunkHeatData;
 import com.minecart.central_heater.misc.Config;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -19,6 +20,16 @@ public class HeatScheduler {
     private static final Map<ServerLevel, HeatStats> STATS = new HashMap<>();
 
     private HeatScheduler() {
+    }
+
+    public static void unload(ServerLevel level) {
+        QUEUES.remove(level);
+        STATS.remove(level);
+    }
+
+    public static void stop(MinecraftServer server) {
+        QUEUES.keySet().removeIf(level -> level.getServer() == server);
+        STATS.keySet().removeIf(level -> level.getServer() == server);
     }
 
     public static void enqueue(ServerLevel level, ChunkPos chunkPos, int sectionY, int cellIndex) {

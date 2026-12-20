@@ -1,7 +1,6 @@
 package com.minecart.central_heater.heat.debug;
 
 import com.minecart.central_heater.heat.HeatAttachments;
-import com.minecart.central_heater.heat.sim.HeatScheduler;
 import com.minecart.central_heater.heat.storage.ChunkHeatData;
 import com.minecart.central_heater.heat.storage.ThermalCell;
 import com.minecart.central_heater.network.ClientboundHeatDebugSnapshotPayload;
@@ -9,7 +8,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -28,6 +26,10 @@ public class HeatDebugTempDisplay {
     private static final Set<UUID> ENABLED_PLAYERS = new HashSet<>();
 
     private HeatDebugTempDisplay() {
+    }
+
+    public static void clear() {
+        ENABLED_PLAYERS.clear();
     }
 
     public static int show(ServerPlayer player) {
@@ -82,15 +84,16 @@ public class HeatDebugTempDisplay {
         int chunkX = Math.floorDiv(originX, 16);
         int chunkZ = Math.floorDiv(originZ, 16);
         ChunkAccess access = level.getChunk(chunkX, chunkZ, ChunkStatus.FULL, false);
-        if (!(access instanceof LevelChunk chunk)) {
+        if (!(access instanceof LevelChunk chunk) || !chunk.hasData(HeatAttachments.HEAT_CHUNK.get())) {
             return;
         }
         ChunkHeatData data = chunk.getData(HeatAttachments.HEAT_CHUNK);
         int sectionY = SectionPos.blockToSectionCoord(originY);
         int cellIndex = Math.floorMod(cellX, 4) | (Math.floorMod(cellY, 4) << 2) | (Math.floorMod(cellZ, 4) << 4);
-        ThermalCell cell = data.getOrCreateCell(sectionY, cellIndex);
-        data.ensureTopology(level, chunk.getPos(), sectionY, cellIndex, cell);
-        HeatScheduler.enqueue(level, chunk.getPos(), sectionY, cellIndex);
+        ThermalCell cell = data.cell(sectionY, cellIndex);
+        if (cell == null || cell.dirtyTopology() || cell.groups().isEmpty()) {
+            return;
+        }
         data.collectDebugLabelsForCell(level, chunk.getPos(), sectionY, cellIndex, cell, labels, MAX_LABELS, true);
         data.collectDebugOutlinesForCell(level, chunk.getPos(), sectionY, cellIndex, cell, outlines, MAX_OUTLINES);
     }

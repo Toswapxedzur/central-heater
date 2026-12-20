@@ -76,8 +76,12 @@ public class QueueItemStackHandler implements IItemHandler, IItemHandlerModifiab
     }
 
     public ItemStack getLastStack() {
-        if(getQueueSize() > 0)
-            return getStackInSlot(getQueueSize() - 1);
+        for (int slot = getSlots() - 1; slot >= 0; slot--) {
+            ItemStack stack = getStackInSlot(slot);
+            if (!stack.isEmpty()) {
+                return stack;
+            }
+        }
         return ItemStack.EMPTY;
     }
 
@@ -147,19 +151,13 @@ public class QueueItemStackHandler implements IItemHandler, IItemHandlerModifiab
      * @return the extracted itemstack
      */
     public ItemStack extractItem(int amount, boolean simulate) {
-        if (amount == 0)
+        if (amount <= 0)
             return ItemStack.EMPTY;
 
         for(int i=0;i<getSlots();i++){
             ItemStack result = extractItem(i, amount, true);
             if (!result.isEmpty()) {
-                if (simulate) {
-                    return result;
-                } else {
-                    result = extractItem(i, amount, false);
-                    pop();
-                    return result;
-                }
+                return simulate ? result : extractItem(i, amount, false);
             }
         }
 
@@ -201,7 +199,7 @@ public class QueueItemStackHandler implements IItemHandler, IItemHandlerModifiab
             } else {
                 existing.grow(reachedLimit ? limit : stack.getCount());
             }
-            pop();
+            compact();
             onContentsChanged();
         }
 
@@ -209,7 +207,7 @@ public class QueueItemStackHandler implements IItemHandler, IItemHandlerModifiab
     }
 
     public ItemStack extractItem(int slot, int amount, boolean simulate) {
-        if (amount == 0)
+        if (amount <= 0)
             return ItemStack.EMPTY;
 
         validateSlotIndex(slot);
@@ -224,7 +222,7 @@ public class QueueItemStackHandler implements IItemHandler, IItemHandlerModifiab
         if (existing.getCount() <= toExtract) {
             if (!simulate) {
                 this.stacks.set(slot, ItemStack.EMPTY);
-                pop();
+                compact();
                 onContentsChanged();
                 return existing;
             } else {
@@ -233,7 +231,7 @@ public class QueueItemStackHandler implements IItemHandler, IItemHandlerModifiab
         } else {
             if (!simulate) {
                 this.stacks.set(slot, existing.copyWithCount(existing.getCount() - toExtract));
-                pop();
+                compact();
                 onContentsChanged();
             }
 
@@ -241,22 +239,29 @@ public class QueueItemStackHandler implements IItemHandler, IItemHandlerModifiab
         }
     }
 
-    public void pop(){
+    public void pop() {
+        if (compact()) {
+            onContentsChanged();
+        }
+    }
+
+    // Notify observers only after the queue is consistent. A move must never
+    // publish the same item in both its old slot and its new slot.
+    private boolean compact() {
         boolean changed = false;
-        int toSwap = 0;
-        for(int i=0;i<getSlots();i++){
-            ItemStack stack = getStackInSlot(i);
-            if(!stack.isEmpty()){
-                if(i != toSwap){
-                    setStackInSlot(toSwap, stack);
-                    setStackInSlot(i, ItemStack.EMPTY);
+        int dest = 0;
+        for (int source = 0; source < getSlots(); source++) {
+            ItemStack stack = stacks.get(source);
+            if (!stack.isEmpty()) {
+                if (dest != source) {
+                    stacks.set(dest, stack);
+                    stacks.set(source, ItemStack.EMPTY);
                     changed = true;
                 }
-                toSwap++;
+                dest++;
             }
         }
-        if(changed)
-            onContentsChanged();
+        return changed;
     }
 
     protected void validateSlotIndex(int slot) {

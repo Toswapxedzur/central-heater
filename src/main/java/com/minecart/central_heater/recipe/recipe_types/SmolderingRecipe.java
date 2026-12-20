@@ -45,13 +45,11 @@ public class SmolderingRecipe implements Recipe<SmolderingRecipeInput> {
         if(input.fireLevel != fireLevel)
             return false;
 
-        if(!fluidIngredient.is(input.getFluid().getFluidType()) || fluidIngredient.getAmount() > input.getFluid().getAmount())
-            return false;
-
-        if(RecipeMatcher.findMatches(input.item, ingredients) == null)
-            return false;
-
-        return true;
+        // Match FluidTank.drain, including potion data carried by water.
+        FluidStack fluid = input.getFluid();
+        return FluidStack.isSameFluidSameComponents(fluidIngredient, fluid)
+                && fluidIngredient.getAmount() <= fluid.getAmount()
+                && RecipeMatcher.findMatches(input.item, ingredients) != null;
     }
 
     @Override
@@ -190,6 +188,11 @@ public class SmolderingRecipe implements Recipe<SmolderingRecipeInput> {
 
     public NonNullList<ItemStack> assembleResults(SmolderingRecipeInput input, HolderLookup.Provider registries) {
         return NonNullList.copyOf(results);
+    }
+
+    // Dynamic recipes can use the same level that matched their ingredients.
+    public FluidStack assembleFluidResult(SmolderingRecipeInput input, Level level) {
+        return assembleFluidResult(input, level.registryAccess());
     }
 
     public FluidStack assembleFluidResult(SmolderingRecipeInput input, HolderLookup.Provider registries) {
