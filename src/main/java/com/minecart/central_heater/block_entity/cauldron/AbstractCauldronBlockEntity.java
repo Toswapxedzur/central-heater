@@ -149,10 +149,9 @@ public abstract class AbstractCauldronBlockEntity extends BlockEntity implements
         int[] seething = tag.getIntArray("seethingProgress");
         this.progress[2] = (seething.length == 4) ? seething : new int[4];
 
+        Collections.fill(prevContainer, ItemStack.EMPTY);
         if (tag.contains("prevContainer")) {
             ContainerHelper.loadAllItems(tag.getCompound("prevContainer"), prevContainer);
-        } else {
-            Collections.fill(this.prevContainer, ItemStack.EMPTY);
         }
         if (tag.hasUUID("placer")) {
             this.placer = tag.getUUID("placer");
@@ -238,101 +237,131 @@ public abstract class AbstractCauldronBlockEntity extends BlockEntity implements
     public static void serverTick(Level level, BlockPos pos, BlockState state, AbstractCauldronBlockEntity entity) {
         RecipeManager recipeManager = level.getRecipeManager();
 
-        if (true) {
-            for (int i = 0; i < entity.getItemSlots(); i++) {
-                ItemStack stack = entity.getStackInSlot(i);
-                entity.progress[0][i] = Math.max(entity.progress[0][i] - 2, 0);
-                entity.progress[1][i] = Math.max(entity.progress[1][i] - 2, 0);
-                entity.progress[2][i] = Math.max(entity.progress[2][i] - 2, 0);
-                if (!stack.isEmpty()) {
-                    entity.progress[entity.heatLevel().getState()][i] += 3;
-                }
-                // 1.20.1: Compare using matches (checks item and tag)
-                if (stack.isEmpty() || !ItemStack.matches(entity.prevContainer.get(i), stack)) {
-                    entity.progress[0][i] = 0;
-                    entity.progress[1][i] = 0;
-                    entity.progress[2][i] = 0;
-                }
-                entity.prevContainer.set(i, entity.getStackInSlot(i).copy());
+        NonNullList<ItemStack> items = entity.getItems();
+        int heat = entity.heatLevel().getState();
+        int available = 0;
+        for (int slot = 0; slot < items.size(); slot++) {
+            ItemStack stack = items.get(slot);
+            boolean unchanged = !stack.isEmpty() && ItemStack.matches(entity.prevContainer.get(slot), stack);
+            for (int[] progress : entity.progress) {
+                progress[slot] = unchanged ? Math.max(progress[slot] - 2, 0) : 0;
             }
+            if (unchanged) {
+                entity.progress[heat][slot] += 3;
+            }
+            if (!stack.isEmpty()) {
+                available |= 1 << slot;
+            }
+            entity.prevContainer.set(slot, stack.copy());
         }
 
-        NonNullList<ItemStack> stack = entity.getItems();
-        int slots = stack.size();
-
+        // Only original inputs can cook this tick. Outputs must earn their own progress,
+        // even for a recipe that produces another valid input (or itself).
         entity.hasRecipe = false;
-
-        while (true) {
-            boolean flag = true;
-            for (int i = 0; i < (1 << slots); i++) {
-                NonNullList<ItemStack> substack = NonNullList.create();
-                int minHeat = 100000000;
-                boolean flag1 = false;
-                for (int j = 0; j < slots; j++) {
-                    if ((i & (1 << j)) != 0) {
-                        if (stack.get(j).isEmpty()) {
-                            flag1 = true;
-                            break;
-                        }
-                        substack.add(stack.get(j));
-                        minHeat = Math.min(minHeat, entity.progress[entity.heatLevel().getState()][j]);
-                    }
-                }
-                if (flag1)
-                    continue;
-
-                SmolderingRecipeInput input = new SmolderingRecipeInput(substack, entity.getFluidTank().getFluidInTank(0), entity.tier, entity.heatLevel().getState());
-
-                Optional<SmolderingRecipe> recipeOptional = recipeManager.getRecipeFor(AllRecipe.SMOLDERING.get(), input, level);
-
-                if (recipeOptional.isEmpty())
-                    continue;
-
-                SmolderingRecipe recipe = recipeOptional.get();
-                FluidStack fluidIngredient = recipe.getFluidIngredient(input, level.registryAccess());
-                int time = recipe.getTime(input, level.registryAccess());
-                NonNullList<ItemStack> results = recipe.assembleResults(input, level.registryAccess());
-                FluidStack fluidResult = recipe.assembleFluidResult(input, level.registryAccess());
-
-                if (entity.getContainer().getNonEmptyItems() - substack.size() + results.size() > entity.getItemSlots())
-                    continue;
-
-                FluidStack tankFluid = entity.getFluidTank().getFluidInTank(0);
-
-                // 1.20.1 Fluid Check
-                if (!tankFluid.isEmpty() && !fluidResult.isEmpty() &&
-                        !isSameFluid(tankFluid, fluidResult) &&
-                        tankFluid.getAmount() > fluidIngredient.getAmount())
-                    continue;
-
-                if (tankFluid.getAmount() + fluidResult.getAmount() - fluidIngredient.getAmount() > entity.getFluidTank().getTankCapacity(0))
-                    continue;
-
-                entity.hasRecipe = true;
-                if (minHeat < time)
-                    continue;
-
-                flag = false;
-                for (ItemStack stack1 : substack) {
-                    stack1.setCount(0);
-                }
-                entity.fluidTank.drain(fluidIngredient, IFluidHandler.FluidAction.EXECUTE);
-                for (ItemStack result : results)
-                    entity.getContainer().insertItem(result.copy(), false);
-                entity.getFluidTank().fill(fluidResult.copy(), IFluidHandler.FluidAction.EXECUTE);
-
-                if (entity.placer != null && level instanceof ServerLevel serverLevel) {
-                    Player player = serverLevel.getPlayerByUUID(entity.placer);
-                    if (player instanceof ServerPlayer serverPlayer) {
-                        CriteriaTriggers.RECIPE_CRAFTED.trigger(serverPlayer, recipe.getId(), results);
-                    }
+        boolean crafted = false;
+        for (int mask = 0; mask < (1 << items.size()); mask++) {
+            if ((mask & available) != mask) {
+                continue;
+            }
+            NonNullList<ItemStack> ingredients = NonNullList.create();
+            int minHeat = Integer.MAX_VALUE;
+            for (int slot = 0; slot < items.size(); slot++) {
+                if ((mask & (1 << slot)) != 0) {
+                    ingredients.add(items.get(slot));
+                    minHeat = Math.min(minHeat, entity.progress[heat][slot]);
                 }
             }
-            if (flag)
-                break;
+
+            FluidStack tankFluid = entity.getFluidTank().getFluidInTank(0);
+            SmolderingRecipeInput input = new SmolderingRecipeInput(ingredients, tankFluid, entity.tier, heat);
+            Optional<SmolderingRecipe> recipeOptional = recipeManager.getRecipeFor(AllRecipe.SMOLDERING.get(), input, level);
+
+            if (recipeOptional.isEmpty())
+                continue;
+
+            SmolderingRecipe recipe = recipeOptional.get();
+            FluidStack fluidIngredient = recipe.getFluidIngredient(input, level.registryAccess());
+            int time = recipe.getTime(input, level.registryAccess());
+            NonNullList<ItemStack> results = recipe.assembleResults(input, level.registryAccess());
+            FluidStack fluidResult = recipe.assembleFluidResult(input, level.registryAccess());
+
+            // Each cauldron slot holds one item. Check the full output before consuming anything.
+            long outputCount = results.stream().mapToLong(ItemStack::getCount).sum();
+            if (outputCount > items.size() - entity.container.getQueueSize() + ingredients.size()) {
+                continue;
+            }
+            int remainingFluid = tankFluid.getAmount() - fluidIngredient.getAmount();
+            if (remainingFluid > 0 && !fluidResult.isEmpty() && !isSameFluid(tankFluid, fluidResult)) {
+                continue;
+            }
+            if (fluidResult.getAmount() > entity.getFluidTank().getTankCapacity(0) - remainingFluid) {
+                continue;
+            }
+
+            entity.hasRecipe = true;
+            if (minHeat < time) {
+                continue;
+            }
+
+            crafted = true;
+            available &= ~mask;
+            for (int slot = 0; slot < items.size(); slot++) {
+                if ((mask & (1 << slot)) != 0) {
+                    items.set(slot, ItemStack.EMPTY);
+                    entity.prevContainer.set(slot, ItemStack.EMPTY);
+                }
+            }
+            int slot = 0;
+            for (ItemStack result : results) {
+                ItemStack remaining = result.copy();
+                while (!remaining.isEmpty()) {
+                    while (!items.get(slot).isEmpty()) {
+                        slot++;
+                    }
+                    items.set(slot++, remaining.split(1));
+                }
+            }
+            entity.fluidTank.drain(fluidIngredient, IFluidHandler.FluidAction.EXECUTE);
+            entity.getFluidTank().fill(fluidResult.copy(), IFluidHandler.FluidAction.EXECUTE);
+
+            if (entity.placer != null && level instanceof ServerLevel serverLevel) {
+                Player player = serverLevel.getPlayerByUUID(entity.placer);
+                if (player instanceof ServerPlayer serverPlayer) {
+                    CriteriaTriggers.RECIPE_CRAFTED.trigger(serverPlayer, recipe.getId(), results);
+                }
+            }
+        }
+        if (crafted) {
+            entity.compactAfterCraft(available);
+            entity.updateBlockEntity();
         }
 
         entity.updateBlockState(state.setValue(CauldronBlock.LEVEL, entity.calculateLight()));
+    }
+
+    // Keep each untouched ingredient's progress when closing gaps after a batch.
+    private void compactAfterCraft(int available) {
+        NonNullList<ItemStack> items = getItems();
+        int dest = 0;
+        for (int source = 0; source < items.size(); source++) {
+            if (items.get(source).isEmpty()) {
+                continue;
+            }
+            boolean untouched = (available & (1 << source)) != 0;
+            items.set(dest, items.get(source));
+            prevContainer.set(dest, untouched ? prevContainer.get(source) : ItemStack.EMPTY);
+            for (int[] row : progress) {
+                row[dest] = untouched ? row[source] : 0;
+            }
+            dest++;
+        }
+        for (; dest < items.size(); dest++) {
+            items.set(dest, ItemStack.EMPTY);
+            prevContainer.set(dest, ItemStack.EMPTY);
+            for (int[] row : progress) {
+                row[dest] = 0;
+            }
+        }
     }
 
     private static boolean isSameFluid(FluidStack a, FluidStack b) {
@@ -362,20 +391,14 @@ public abstract class AbstractCauldronBlockEntity extends BlockEntity implements
         return Math.max(fluidLight, itemLight);
     }
 
-    @OnlyIn(Dist.CLIENT)
+    // Both sides run the constructor, so initialized fields must survive server class stripping.
     public FluidStack clientFluidType = FluidStack.EMPTY;
-    @OnlyIn(Dist.CLIENT)
     public float clientFluid = 0f;
-    @OnlyIn(Dist.CLIENT)
     public float prevClientFluid = 0f;
 
-    @OnlyIn(Dist.CLIENT)
     public float clientSpin = 0f;
-    @OnlyIn(Dist.CLIENT)
     public float prevClientSpin = 0f;
-    @OnlyIn(Dist.CLIENT)
     public float spinVelocity = 0f;
-    @OnlyIn(Dist.CLIENT)
     public float prevSpinVelocity = 0f;
 
     @OnlyIn(Dist.CLIENT)

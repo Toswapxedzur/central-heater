@@ -72,27 +72,10 @@ public class FireBrewingRecipe extends SmolderingRecipe {
     @Override
     public NonNullList<ItemStack> assembleResults(SmolderingRecipeInput input, RegistryAccess registryAccess) {
         ItemStack reagent = input.item.get(input.item.size() - 1);
-
-        // Reconstruct potion input
-        Potion potion = Potions.WATER;
-        if (input.getFluid().hasTag()) {
-            potion = PotionUtils.getPotion(input.getFluid().getTag());
-        }
-        ItemStack potionItem = PotionUtils.setPotion(new ItemStack(Items.POTION), potion);
-
-        // Calculate result (Static call)
-        // mix(reagent, potion) -> returns the transformed potion stack
-        // Note: In 1.20.1 PotionBrewing.mix signature is (reagent, potion) or (potion, reagent)?
-        // It is PotionBrewing.mix(reagent, potion) -> result
-        ItemStack potionResult = PotionBrewing.mix(reagent, potionItem);
-
-        // Prepare item results: Copy all inputs except the reagent
         NonNullList<ItemStack> results = NonNullList.create();
         for (int i = 0; i < input.item.size() - 1; i++) {
             results.add(input.item.get(i).copy());
         }
-
-        // Add container/remainder if applicable
         if(reagent.hasCraftingRemainingItem())
             results.add(reagent.getCraftingRemainingItem());
 

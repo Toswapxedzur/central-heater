@@ -95,7 +95,7 @@ public class AshtrayBlockEntity extends BlockEntity {
         }
 
         if (level.getGameTime() % 4 == 0) {
-            if (entity.inventory.getStackInSlot(0).getCount() >= 6) return;
+            if (entity.inventory.getQueueSize() >= entity.inventory.getSlots()) return;
 
             BlockEntity aboveBE = level.getBlockEntity(pos.above());
             if (aboveBE != null) {
@@ -114,8 +114,8 @@ public class AshtrayBlockEntity extends BlockEntity {
                             if (!extracted.isEmpty()) {
                                 ItemStack remainder = entity.inventory.insertItem(extracted, true);
                                 if (remainder.isEmpty()) {
-                                    targetHandler.extractItem(i, 1, false);
-                                    entity.inventory.insertItem(extracted, false);
+                                    ItemStack transferred = targetHandler.extractItem(i, 1, false);
+                                    entity.inventory.insertItem(transferred, false);
                                     break;
                                 }
                             }
